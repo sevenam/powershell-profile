@@ -63,27 +63,64 @@ print("Client connected! Debugging can start.")
 }
 
 function awake {
-    $settingsPath = "$env:LOCALAPPDATA\Microsoft\PowerToys\Awake\settings.json"
+    # PowerToys AwakeMode: 0 = off, 1 = indefinite, 2 = timed, 3 = until expiry.
+    $awakeSettings = "$env:LOCALAPPDATA\Microsoft\PowerToys\Awake\settings.json"
+    $generalSettings = "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json"
 
-    if (-not (Test-Path $settingsPath)) {
-        Write-Host "Awake settings file not found at: $settingsPath" -ForegroundColor Red
+    if (-not (Test-Path $awakeSettings)) {
+        Write-Host "Awake settings file not found at: $awakeSettings" -ForegroundColor Red
         return
     }
 
-    $settings = Get-Content $settingsPath -Raw | ConvertFrom-Json
+    $settings = Get-Content $awakeSettings -Raw | ConvertFrom-Json
 
-    if ($settings.properties.keepDisplayOn -and $settings.properties.mode -ne 0) {
-        # Currently awake — turn it off
+    # The module process survives mode 0, so its absence means PowerToys is down or the
+    # module is disabled - either way nothing is being kept awake, whatever mode says.
+    $moduleRunning = [bool](Get-Process PowerToys.Awake -ErrorAction SilentlyContinue)
+    $isActive = $moduleRunning -and $settings.properties.mode -ne 0
+
+    # keepDisplayOn is independent of the mode, so it can't be part of the on/off test.
+    if ($isActive) {
         $settings.properties.mode = 0
         Write-Host "Awake is ON. Turning OFF..." -ForegroundColor Yellow
     } else {
-        # Currently off — turn on indefinite + screen on
-        $settings.properties.mode = 2
+        $settings.properties.mode = 1
         $settings.properties.keepDisplayOn = $true
-        Write-Host "Awake is OFF. Turning ON..." -ForegroundColor Green
+        Write-Host "Awake is OFF. Turning ON (indefinite, display stays on)..." -ForegroundColor Green
     }
 
-    $settings | ConvertTo-Json -Depth 10 | Set-Content $settingsPath -Encoding UTF8
+    # Single BOM-less write; PowerToys watches this file and would react to a partial one.
+    $json = $settings | ConvertTo-Json -Depth 10
+    [System.IO.File]::WriteAllText($awakeSettings, $json, [System.Text.UTF8Encoding]::new($false))
+
+    if ($settings.properties.mode -eq 0) { return }
+
+    # Write settings before launching so the module reads the wanted mode on startup.
+    if (Test-Path $generalSettings) {
+        $general = Get-Content $generalSettings -Raw | ConvertFrom-Json
+        if (-not $general.enabled.Awake) {
+            $general.enabled.Awake = $true
+            $generalJson = $general | ConvertTo-Json -Depth 10
+            [System.IO.File]::WriteAllText($generalSettings, $generalJson, [System.Text.UTF8Encoding]::new($false))
+            Write-Host "Awake module was disabled - enabled it." -ForegroundColor DarkCyan
+        }
+    }
+
+    if (Get-Process PowerToys -ErrorAction SilentlyContinue) { return }
+
+    $runner = @(
+        "$env:LOCALAPPDATA\PowerToys\PowerToys.exe",
+        "$env:ProgramFiles\PowerToys\PowerToys.exe",
+        "${env:ProgramFiles(x86)}\PowerToys\PowerToys.exe"
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+    if (-not $runner) {
+        Write-Host "PowerToys isn't running and PowerToys.exe wasn't found - Awake won't take effect." -ForegroundColor Red
+        return
+    }
+
+    Start-Process $runner
+    Write-Host "PowerToys wasn't running - started it." -ForegroundColor DarkCyan
 }
 
 function ff($pattern) {
