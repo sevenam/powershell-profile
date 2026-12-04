@@ -30,12 +30,14 @@ Set-Alias z zoxide
 Set-Alias gittree Git-Tree
 Set-Alias gitlog Git-Tree
 Set-Alias cpt copilot
+Set-Alias wget wget2
 
 # Use dropdown for command history:
 # Set-PSReadLineOption -PredictionView ListView
 
 # Remove default aliases to avoid conflicts
 Remove-Item Alias:cd -ErrorAction SilentlyContinue
+Remove-Item Alias:rmdir -Force -ErrorAction SilentlyContinue
 
 # ensure user and machine path are combined correctly
 $env:Path = [System.Environment]::GetEnvironmentVariable("Path","User") + ";" + [System.Environment]::GetEnvironmentVariable("Path","Machine")
@@ -60,6 +62,10 @@ print("Client connected! Debugging can start.")
 "@
         python -i -c "$pythonCmd"
     }
+}
+
+function rmdir {
+    Remove-Item -Recurse -Force @args
 }
 
 function awake {
